@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+.env
+team_task_manager.db
+team_task_manager.db-journal

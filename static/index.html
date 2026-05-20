@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Team Task Manager</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <main class="app-shell">
+      <section id="authView" class="auth-layout">
+        <div class="auth-copy">
+          <p class="eyebrow">Full-stack assignment</p>
+          <h1>Team Task Manager</h1>
+          <p>Create projects, invite members, assign tasks, and track progress from one simple dashboard.</p>
+        </div>
+
+        <div class="auth-panel">
+          <div class="tabs">
+            <button id="loginTab" class="active" type="button">Login</button>
+            <button id="signupTab" type="button">Signup</button>
+            <button id="forgotTab" type="button">Forgot</button>
+          </div>
+
+          <form id="loginForm" class="form">
+            <label>Email<input name="email" type="email" required></label>
+            <label>Password<input name="password" type="password" required></label>
+            <button type="submit">Login</button>
+          </form>
+
+          <form id="signupForm" class="form hidden">
+            <label>Name<input name="name" type="text" required></label>
+            <label>Email<input id="signupEmail" name="email" type="email" required></label>
+            <label>Password<input name="password" type="password" minlength="6" required></label>
+            <label>OTP Code<input name="otp_code" type="text" inputmode="numeric" maxlength="6" required></label>
+            <button id="sendSignupOtpBtn" type="button" class="secondary">Send OTP</button>
+            <button type="submit">Create Account</button>
+          </form>
+
+          <form id="forgotForm" class="form hidden">
+            <label>Registered Email<input id="forgotEmail" name="email" type="email" required></label>
+            <button id="sendResetOtpBtn" type="button" class="secondary">Send Reset OTP</button>
+            <label>New Password<input name="new_password" type="password" minlength="6" required></label>
+            <label>Confirm Password<input name="confirm_password" type="password" minlength="6" required></label>
+            <label>Reset OTP<input name="reset_otp" type="text" inputmode="numeric" maxlength="6" required></label>
+            <button type="submit">Reset Password</button>
+          </form>
+
+          <p id="authMessage" class="message"></p>
+        </div>
+      </section>
+
+      <section id="mainView" class="hidden">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">Workspace</p>
+            <h1>Team Task Manager</h1>
+          </div>
+          <div class="user-actions">
+            <span id="currentUser"></span>
+            <button id="logoutBtn" type="button" class="secondary">Logout</button>
+          </div>
+        </header>
+
+        <div class="layout">
+          <aside class="sidebar">
+            <div class="section-heading">
+              <h2>Projects</h2>
+            </div>
+            <form id="projectForm" class="form compact">
+              <input name="name" placeholder="Project name" required>
+              <textarea name="description" placeholder="Short description"></textarea>
+              <button type="submit">Create Project</button>
+            </form>
+            <div id="projectList" class="project-list"></div>
+          </aside>
+
+          <section class="workspace">
+            <div id="emptyState" class="empty-state">
+              <h2>No project selected</h2>
+              <p>Create a project or select one from the left side.</p>
+            </div>
+
+            <div id="projectDetail" class="hidden">
+              <div class="project-header">
+                <div>
+                  <p id="projectRole" class="eyebrow"></p>
+                  <h2 id="projectTitle"></h2>
+                  <p id="projectDescription"></p>
+                </div>
+              </div>
+
+              <div class="stats-grid">
+                <div class="stat"><span>Total Tasks</span><strong id="statTotal">0</strong></div>
+                <div class="stat"><span>To Do</span><strong id="statTodo">0</strong></div>
+                <div class="stat"><span>In Progress</span><strong id="statProgress">0</strong></div>
+                <div class="stat danger"><span>Overdue</span><strong id="statOverdue">0</strong></div>
+              </div>
+
+              <div class="content-grid">
+                <section>
+                  <div class="section-heading">
+                    <h3>Tasks</h3>
+                  </div>
+                  <form id="taskForm" class="form task-form">
+                    <input name="title" placeholder="Task title" required>
+                    <textarea name="description" placeholder="Description"></textarea>
+                    <div class="two-col">
+                      <label>Due Date<input name="due_date" type="date" required></label>
+                      <label>Priority
+                        <select name="priority">
+                          <option>Low</option>
+                          <option selected>Medium</option>
+                          <option>High</option>
+                        </select>
+                      </label>
+                    </div>
+                    <label>Assign To<select name="assigned_to" id="assignSelect"></select></label>
+                    <button type="submit">Create Task</button>
+                  </form>
+                  <div id="taskList" class="task-list"></div>
+                </section>
+
+                <aside class="side-panel">
+                  <section>
+                    <div class="section-heading">
+                      <h3>Members</h3>
+                    </div>
+                    <form id="memberForm" class="form compact">
+                      <input name="email" type="email" placeholder="User email" required>
+                      <button type="submit">Add Member</button>
+                    </form>
+                    <div id="memberList" class="member-list"></div>
+                  </section>
+
+                  <section>
+                    <div class="section-heading">
+                      <h3>Tasks Per User</h3>
+                    </div>
+                    <div id="tasksPerUser" class="mini-list"></div>
+                  </section>
+                </aside>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <div id="toast" class="toast hidden"></div>
+    <script src="app.js"></script>
+  </body>
+</html>
