@@ -33,6 +33,7 @@ A simple full-stack Team Task Management web application built with Python, Post
 ```env
 SECRET_KEY=change-this-secret-key
 DATABASE_URL=postgresql://username:password@host:5432/database_name
+ADMIN_CREATE_SECRET=change-this-admin-secret
 ```
 
 3. Run the server:
@@ -59,6 +60,16 @@ The database tables are created automatically when the server starts.
 6. Create tasks and assign them to project members.
 7. Login as the member and update assigned task status.
 8. Check dashboard counts.
+
+## Admin User Creation
+
+For deployed app, open:
+
+```text
+/admin-create-user.html
+```
+
+Enter `ADMIN_CREATE_SECRET`, user name, email and password. The backend will hash the password and create the user in PostgreSQL.
 
 ## Deployment Note
 

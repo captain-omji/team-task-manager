@@ -36,6 +36,7 @@ load_env_file()
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
 STATIC_DIR = BASE_DIR / "static"
 SECRET_KEY = os.environ.get("SECRET_KEY", "local-dev-secret-change-before-deploy")
+ADMIN_CREATE_SECRET = os.environ.get("ADMIN_CREATE_SECRET", "")
 SESSION_DAYS = 7
 
 
@@ -325,6 +326,8 @@ class AppHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/login" and method == "POST":
             return self.login(data)
+        if path == "/api/admin/create-user" and method == "POST":
+            return self.admin_create_user(data)
         if path == "/api/logout" and method == "POST":
             return self.send_json(
                 {"message": "Logged out."},
@@ -359,6 +362,31 @@ class AppHandler(SimpleHTTPRequestHandler):
                     return self.update_task(db, project_id, role, int(parts[4]), data, user["id"])
 
         return self.send_json({"error": "API route not found."}, HTTPStatus.NOT_FOUND)
+
+    def admin_create_user(self, data):
+        if not ADMIN_CREATE_SECRET:
+            return self.send_json({"error": "Admin user creation is not configured."}, HTTPStatus.FORBIDDEN)
+
+        admin_secret = data.get("admin_secret") or ""
+        if not hmac.compare_digest(admin_secret, ADMIN_CREATE_SECRET):
+            return self.send_json({"error": "Invalid admin secret."}, HTTPStatus.FORBIDDEN)
+
+        name = (data.get("name") or "").strip()
+        email = (data.get("email") or "").strip().lower()
+        password = data.get("password") or ""
+        if not name or not email or len(password) < 6:
+            return self.send_json({"error": "Name, email and 6 character password are required."}, HTTPStatus.BAD_REQUEST)
+
+        existing = None
+        with get_db() as db:
+            existing = db.execute("SELECT id FROM users WHERE email = %s", (email,)).fetchone()
+            if existing:
+                return self.send_json({"error": "Email already exists."}, HTTPStatus.BAD_REQUEST)
+            db.execute(
+                "INSERT INTO users (name, email, password_hash, created_at) VALUES (%s, %s, %s, %s)",
+                (name, email, hash_password(password), now_text()),
+            )
+        return self.send_json({"message": f"User created: {email}"}, HTTPStatus.CREATED)
 
     def login(self, data):
         email = (data.get("email") or "").strip().lower()

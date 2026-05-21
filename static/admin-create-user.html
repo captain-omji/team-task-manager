@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Create User - Team Task Manager</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="auth-layout">
+        <div class="auth-copy">
+          <p class="eyebrow">Admin only</p>
+          <h1>Create User</h1>
+          <p>This page is only for the project owner to create login accounts.</p>
+        </div>
+
+        <div class="auth-panel">
+          <form id="adminCreateUserForm" class="form">
+            <label>Admin Secret<input name="admin_secret" type="password" required></label>
+            <label>Name<input name="name" type="text" required></label>
+            <label>Email<input name="email" type="email" required></label>
+            <label>Password<input name="password" type="text" minlength="6" required></label>
+            <button type="submit">Create User</button>
+          </form>
+          <p id="adminMessage" class="message"></p>
+          <p><a href="/">Back to Login</a></p>
+        </div>
+      </section>
+    </main>
+    <script src="admin-create-user.js"></script>
+  </body>
+</html>
