@@ -70,7 +70,3 @@ For deployed app, open:
 ```
 
 Enter `ADMIN_CREATE_SECRET`, user name, email and password. The backend will hash the password and create the user in PostgreSQL.
-
-## Deployment Note
-
-The assignment asks for Railway deployment. Add a PostgreSQL service in Railway and connect the app using the `DATABASE_URL` variable.
