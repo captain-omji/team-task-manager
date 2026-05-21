@@ -20,7 +20,7 @@ def main():
     try:
         with get_db() as db:
             db.execute(
-                "INSERT INTO users (name, email, password_hash, created_at) VALUES (?, ?, ?, ?)",
+                "INSERT INTO users (name, email, password_hash, created_at) VALUES (%s, %s, %s, %s)",
                 (name, email, hash_password(password), now_text()),
             )
         print(f"User created: {email}")

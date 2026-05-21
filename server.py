@@ -4,13 +4,14 @@ import hmac
 import json
 import os
 import secrets
-import sqlite3
-import tempfile
 from datetime import date, datetime, timedelta
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+
+import psycopg
+from psycopg.rows import dict_row
 
 
 BASE_DIR = Path(__file__).parent
@@ -32,59 +33,45 @@ def load_env_file():
 
 load_env_file()
 
-# Database path:
-# - Local laptop: team_task_manager.db in this project folder.
-# - Railway with Volume: database file inside the mounted persistent volume.
-VOLUME_DIR = os.environ.get("RAILWAY_VOLUME_MOUNT_PATH", "")
-DEFAULT_DB_PATH = Path(VOLUME_DIR) / "team_task_manager.db" if VOLUME_DIR else BASE_DIR / "team_task_manager.db"
-DB_PATH = Path(os.environ.get("DATABASE_PATH", DEFAULT_DB_PATH))
+DATABASE_URL = os.environ.get("DATABASE_URL", "")
 STATIC_DIR = BASE_DIR / "static"
 SECRET_KEY = os.environ.get("SECRET_KEY", "local-dev-secret-change-before-deploy")
 SESSION_DAYS = 7
 
 
 def get_db():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    return conn
-
-
-def resolve_db_path():
-    global DB_PATH
-    try:
-        with sqlite3.connect(DB_PATH) as db:
-            db.execute("CREATE TABLE IF NOT EXISTS db_check (id INTEGER)")
-            db.execute("DROP TABLE db_check")
-        return
-    except sqlite3.OperationalError:
-        fallback = Path(tempfile.gettempdir()) / "team_task_manager.db"
-        print(f"Could not use {DB_PATH}. Using {fallback} instead.")
-        DB_PATH = fallback
+    if not DATABASE_URL:
+        raise RuntimeError("DATABASE_URL is not set. Add PostgreSQL database URL in Railway Variables or local .env.")
+    return psycopg.connect(DATABASE_URL, row_factory=dict_row)
 
 
 def init_db():
-    resolve_db_path()
     with get_db() as db:
-        db.executescript(
+        db.execute(
             """
             CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id SERIAL PRIMARY KEY,
                 name TEXT NOT NULL,
                 email TEXT NOT NULL UNIQUE,
                 password_hash TEXT NOT NULL,
                 created_at TEXT NOT NULL
-            );
-
+            )
+            """
+        )
+        db.execute(
+            """
             CREATE TABLE IF NOT EXISTS projects (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id SERIAL PRIMARY KEY,
                 name TEXT NOT NULL,
                 description TEXT,
                 created_by INTEGER NOT NULL,
                 created_at TEXT NOT NULL,
                 FOREIGN KEY (created_by) REFERENCES users(id)
-            );
-
+            )
+            """
+        )
+        db.execute(
+            """
             CREATE TABLE IF NOT EXISTS project_members (
                 project_id INTEGER NOT NULL,
                 user_id INTEGER NOT NULL,
@@ -93,10 +80,13 @@ def init_db():
                 PRIMARY KEY (project_id, user_id),
                 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-            );
-
+            )
+            """
+        )
+        db.execute(
+            """
             CREATE TABLE IF NOT EXISTS tasks (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id SERIAL PRIMARY KEY,
                 project_id INTEGER NOT NULL,
                 title TEXT NOT NULL,
                 description TEXT,
@@ -110,12 +100,10 @@ def init_db():
                 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
                 FOREIGN KEY (assigned_to) REFERENCES users(id) ON DELETE SET NULL,
                 FOREIGN KEY (created_by) REFERENCES users(id)
-            );
+            )
             """
         )
-        columns = [row["name"] for row in db.execute("PRAGMA table_info(tasks)").fetchall()]
-        if "submission_link" not in columns:
-            db.execute("ALTER TABLE tasks ADD COLUMN submission_link TEXT")
+        db.execute("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS submission_link TEXT")
 
 
 def now_text():
@@ -212,7 +200,7 @@ class AppHandler(SimpleHTTPRequestHandler):
         if not user_id:
             return None
         with get_db() as db:
-            return row_to_dict(db.execute("SELECT id, name, email FROM users WHERE id = ?", (user_id,)).fetchone())
+            return row_to_dict(db.execute("SELECT id, name, email FROM users WHERE id = %s", (user_id,)).fetchone())
 
     def require_user(self):
         user = self.current_user()
@@ -223,7 +211,7 @@ class AppHandler(SimpleHTTPRequestHandler):
 
     def project_role(self, db, project_id, user_id):
         row = db.execute(
-            "SELECT role FROM project_members WHERE project_id = ? AND user_id = ?",
+            "SELECT role FROM project_members WHERE project_id = %s AND user_id = %s",
             (project_id, user_id),
         ).fetchone()
         return row["role"] if row else None
@@ -260,7 +248,7 @@ class AppHandler(SimpleHTTPRequestHandler):
                     SELECT p.id, p.name, p.description, p.created_at, pm.role
                     FROM projects p
                     JOIN project_members pm ON pm.project_id = p.id
-                    WHERE pm.user_id = ?
+                    WHERE pm.user_id = %s
                     ORDER BY p.created_at DESC
                     """,
                     (user["id"],),
@@ -282,7 +270,7 @@ class AppHandler(SimpleHTTPRequestHandler):
                         SELECT p.id, p.name, p.description, p.created_at, pm.role
                         FROM projects p
                         JOIN project_members pm ON pm.project_id = p.id
-                        WHERE p.id = ? AND pm.user_id = ?
+                        WHERE p.id = %s AND pm.user_id = %s
                         """,
                         (project_id, user["id"]),
                     ).fetchone()
@@ -291,7 +279,7 @@ class AppHandler(SimpleHTTPRequestHandler):
                         SELECT u.id, u.name, u.email, pm.role
                         FROM project_members pm
                         JOIN users u ON u.id = pm.user_id
-                        WHERE pm.project_id = ?
+                        WHERE pm.project_id = %s
                         ORDER BY pm.role, u.name
                         """,
                         (project_id,),
@@ -305,7 +293,7 @@ class AppHandler(SimpleHTTPRequestHandler):
                             SELECT t.*, u.name AS assigned_name
                             FROM tasks t
                             LEFT JOIN users u ON u.id = t.assigned_to
-                            WHERE t.project_id = ?
+                            WHERE t.project_id = %s
                             ORDER BY t.due_date ASC, t.id DESC
                             """,
                             (project_id,),
@@ -316,7 +304,7 @@ class AppHandler(SimpleHTTPRequestHandler):
                             SELECT t.*, u.name AS assigned_name
                             FROM tasks t
                             LEFT JOIN users u ON u.id = t.assigned_to
-                            WHERE t.project_id = ? AND t.assigned_to = ?
+                            WHERE t.project_id = %s AND t.assigned_to = %s
                             ORDER BY t.due_date ASC, t.id DESC
                             """,
                             (project_id, user["id"]),
@@ -376,7 +364,7 @@ class AppHandler(SimpleHTTPRequestHandler):
         email = (data.get("email") or "").strip().lower()
         password = data.get("password") or ""
         with get_db() as db:
-            row = db.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+            row = db.execute("SELECT * FROM users WHERE email = %s", (email,)).fetchone()
         if not row or not check_password(password, row["password_hash"]):
             return self.send_json({"error": "Invalid email or password."}, HTTPStatus.UNAUTHORIZED)
         return self.send_json(
@@ -391,12 +379,12 @@ class AppHandler(SimpleHTTPRequestHandler):
             return self.send_json({"error": "Project name is required."}, HTTPStatus.BAD_REQUEST)
         with get_db() as db:
             cursor = db.execute(
-                "INSERT INTO projects (name, description, created_by, created_at) VALUES (?, ?, ?, ?)",
+                "INSERT INTO projects (name, description, created_by, created_at) VALUES (%s, %s, %s, %s) RETURNING id",
                 (name, description, user["id"], now_text()),
             )
-            project_id = cursor.lastrowid
+            project_id = cursor.fetchone()["id"]
             db.execute(
-                "INSERT INTO project_members (project_id, user_id, role, joined_at) VALUES (?, ?, 'Admin', ?)",
+                "INSERT INTO project_members (project_id, user_id, role, joined_at) VALUES (%s, %s, 'Admin', %s)",
                 (project_id, user["id"], now_text()),
             )
         return self.send_json({"message": "Project created.", "project_id": project_id}, HTTPStatus.CREATED)
@@ -405,16 +393,19 @@ class AppHandler(SimpleHTTPRequestHandler):
         if role != "Admin":
             return self.send_json({"error": "Only Admin can add members."}, HTTPStatus.FORBIDDEN)
         email = (data.get("email") or "").strip().lower()
-        user_row = db.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+        user_row = db.execute("SELECT id FROM users WHERE email = %s", (email,)).fetchone()
         if not user_row:
             return self.send_json({"error": "User email not found. Create that user account first."}, HTTPStatus.NOT_FOUND)
-        try:
-            db.execute(
-                "INSERT INTO project_members (project_id, user_id, role, joined_at) VALUES (?, ?, 'Member', ?)",
-                (project_id, user_row["id"], now_text()),
-            )
-        except sqlite3.IntegrityError:
+        existing_member = db.execute(
+            "SELECT 1 FROM project_members WHERE project_id = %s AND user_id = %s",
+            (project_id, user_row["id"]),
+        ).fetchone()
+        if existing_member:
             return self.send_json({"error": "User is already in this project."}, HTTPStatus.BAD_REQUEST)
+        db.execute(
+            "INSERT INTO project_members (project_id, user_id, role, joined_at) VALUES (%s, %s, 'Member', %s)",
+            (project_id, user_row["id"], now_text()),
+        )
         return self.send_json({"message": "Member added."}, HTTPStatus.CREATED)
 
     def remove_member(self, db, project_id, role, member_id, current_user_id):
@@ -423,11 +414,11 @@ class AppHandler(SimpleHTTPRequestHandler):
         if member_id == current_user_id:
             return self.send_json({"error": "Admin cannot remove self."}, HTTPStatus.BAD_REQUEST)
         db.execute(
-            "DELETE FROM project_members WHERE project_id = ? AND user_id = ? AND role = 'Member'",
+            "DELETE FROM project_members WHERE project_id = %s AND user_id = %s AND role = 'Member'",
             (project_id, member_id),
         )
         db.execute(
-            "UPDATE tasks SET assigned_to = NULL WHERE project_id = ? AND assigned_to = ?",
+            "UPDATE tasks SET assigned_to = NULL WHERE project_id = %s AND assigned_to = %s",
             (project_id, member_id),
         )
         return self.send_json({"message": "Member removed."})
@@ -445,7 +436,7 @@ class AppHandler(SimpleHTTPRequestHandler):
             return self.send_json({"error": "Invalid priority."}, HTTPStatus.BAD_REQUEST)
         if assigned_to:
             member = db.execute(
-                "SELECT 1 FROM project_members WHERE project_id = ? AND user_id = ?",
+                "SELECT 1 FROM project_members WHERE project_id = %s AND user_id = %s",
                 (project_id, assigned_to),
             ).fetchone()
             if not member:
@@ -454,7 +445,7 @@ class AppHandler(SimpleHTTPRequestHandler):
             """
             INSERT INTO tasks
             (project_id, title, description, due_date, priority, status, assigned_to, created_by, created_at)
-            VALUES (?, ?, ?, ?, ?, 'To Do', ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, 'To Do', %s, %s, %s)
             """,
             (
                 project_id,
@@ -470,7 +461,7 @@ class AppHandler(SimpleHTTPRequestHandler):
         return self.send_json({"message": "Task created."}, HTTPStatus.CREATED)
 
     def update_task(self, db, project_id, role, task_id, data, user_id):
-        task = db.execute("SELECT * FROM tasks WHERE id = ? AND project_id = ?", (task_id, project_id)).fetchone()
+        task = db.execute("SELECT * FROM tasks WHERE id = %s AND project_id = %s", (task_id, project_id)).fetchone()
         if not task:
             return self.send_json({"error": "Task not found."}, HTTPStatus.NOT_FOUND)
         if role != "Admin" and task["assigned_to"] != user_id:
@@ -490,25 +481,25 @@ class AppHandler(SimpleHTTPRequestHandler):
             db.execute(
                 """
                 UPDATE tasks
-                SET title = ?, description = ?, due_date = ?, priority = ?, status = ?, assigned_to = ?, submission_link = ?
-                WHERE id = ? AND project_id = ?
+                SET title = %s, description = %s, due_date = %s, priority = %s, status = %s, assigned_to = %s, submission_link = %s
+                WHERE id = %s AND project_id = %s
                 """,
                 (title, description, due_date, priority, status, assigned_to or None, submission_link, task_id, project_id),
             )
         else:
             submission_link = (data.get("submission_link", task["submission_link"] or "") or "").strip()
             db.execute(
-                "UPDATE tasks SET status = ?, submission_link = ? WHERE id = ? AND project_id = ?",
+                "UPDATE tasks SET status = %s, submission_link = %s WHERE id = %s AND project_id = %s",
                 (status, submission_link, task_id, project_id),
             )
         return self.send_json({"message": "Task updated."})
 
     def dashboard_data(self, db, project_id, role, user_id):
         if role == "Admin":
-            task_filter = "project_id = ?"
+            task_filter = "project_id = %s"
             params = [project_id]
         else:
-            task_filter = "project_id = ? AND assigned_to = ?"
+            task_filter = "project_id = %s AND assigned_to = %s"
             params = [project_id, user_id]
 
         total = db.execute(f"SELECT COUNT(*) AS count FROM tasks WHERE {task_filter}", params).fetchone()["count"]
@@ -526,7 +517,7 @@ class AppHandler(SimpleHTTPRequestHandler):
                 SELECT COALESCE(u.name, 'Unassigned') AS name, COUNT(t.id) AS count
                 FROM tasks t
                 LEFT JOIN users u ON u.id = t.assigned_to
-                WHERE t.project_id = ?
+                WHERE t.project_id = %s
                 GROUP BY COALESCE(u.name, 'Unassigned')
                 ORDER BY count DESC
                 """,
@@ -534,7 +525,7 @@ class AppHandler(SimpleHTTPRequestHandler):
             ).fetchall()
         ]
         overdue = db.execute(
-            f"SELECT COUNT(*) AS count FROM tasks WHERE {task_filter} AND status != 'Done' AND due_date < ?",
+            f"SELECT COUNT(*) AS count FROM tasks WHERE {task_filter} AND status != 'Done' AND due_date < %s",
             [*params, date.today().isoformat()],
         ).fetchone()["count"]
         return {"total": total, "by_status": by_status, "per_user": per_user, "overdue": overdue}

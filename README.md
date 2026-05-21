@@ -1,6 +1,6 @@
 # Team Task Manager
 
-A simple full-stack Team Task Management web application built with Python, SQLite, HTML, CSS, and JavaScript.
+A simple full-stack Team Task Management web application built with Python, PostgreSQL, HTML, CSS, and JavaScript.
 
 ## Features
 
@@ -21,17 +21,18 @@ A simple full-stack Team Task Management web application built with Python, SQLi
 ## Tech Stack
 
 - Backend: Python HTTP server
-- Database: SQLite
+- Database: PostgreSQL
 - Frontend: HTML, CSS, JavaScript
 - Authentication: Signed session cookie with hashed passwords
 
 ## Local Setup
 
 1. Open this folder in terminal.
-2. Create a `.env` file by copying `.env.example`, then add your secret key.
+2. Create a `.env` file by copying `.env.example`, then add your secret key and PostgreSQL connection URL.
 
 ```env
 SECRET_KEY=change-this-secret-key
+DATABASE_URL=postgresql://username:password@host:5432/database_name
 ```
 
 3. Run the server:
@@ -46,7 +47,7 @@ python server.py
 http://localhost:8000
 ```
 
-The database file `team_task_manager.db` is created automatically. If SQLite cannot write to the project drive on your laptop, the server automatically uses a local temp database and prints that path in the terminal.
+The database tables are created automatically when the server starts.
 
 ## Test Flow
 
@@ -61,4 +62,4 @@ The database file `team_task_manager.db` is created automatically. If SQLite can
 
 ## Deployment Note
 
-The assignment asks for Railway deployment. First test the full project locally. After local approval, this app can be prepared for Railway by adding environment variables and a deployment start command.
+The assignment asks for Railway deployment. Add a PostgreSQL service in Railway and connect the app using the `DATABASE_URL` variable.
