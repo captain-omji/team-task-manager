@@ -18,32 +18,12 @@
         <div class="auth-panel">
           <div class="tabs">
             <button id="loginTab" class="active" type="button">Login</button>
-            <button id="signupTab" type="button">Signup</button>
-            <button id="forgotTab" type="button">Forgot</button>
           </div>
 
           <form id="loginForm" class="form">
             <label>Email<input name="email" type="email" required></label>
             <label>Password<input name="password" type="password" required></label>
             <button type="submit">Login</button>
-          </form>
-
-          <form id="signupForm" class="form hidden">
-            <label>Name<input name="name" type="text" required></label>
-            <label>Email<input id="signupEmail" name="email" type="email" required></label>
-            <label>Password<input name="password" type="password" minlength="6" required></label>
-            <label>OTP Code<input name="otp_code" type="text" inputmode="numeric" maxlength="6" required></label>
-            <button id="sendSignupOtpBtn" type="button" class="secondary">Send OTP</button>
-            <button type="submit">Create Account</button>
-          </form>
-
-          <form id="forgotForm" class="form hidden">
-            <label>Registered Email<input id="forgotEmail" name="email" type="email" required></label>
-            <button id="sendResetOtpBtn" type="button" class="secondary">Send Reset OTP</button>
-            <label>New Password<input name="new_password" type="password" minlength="6" required></label>
-            <label>Confirm Password<input name="confirm_password" type="password" minlength="6" required></label>
-            <label>Reset OTP<input name="reset_otp" type="text" inputmode="numeric" maxlength="6" required></label>
-            <button type="submit">Reset Password</button>
           </form>
 
           <p id="authMessage" class="message"></p>

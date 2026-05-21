@@ -40,13 +40,9 @@ function setAuthMessage(message) {
 function setAuthMode(mode) {
   const tabs = {
     login: $("#loginTab"),
-    signup: $("#signupTab"),
-    forgot: $("#forgotTab"),
   };
   const forms = {
     login: $("#loginForm"),
-    signup: $("#signupForm"),
-    forgot: $("#forgotForm"),
   };
   Object.keys(tabs).forEach((key) => {
     tabs[key].classList.toggle("active", key === mode);
@@ -267,14 +263,6 @@ $("#loginTab").addEventListener("click", () => {
   setAuthMode("login");
 });
 
-$("#signupTab").addEventListener("click", () => {
-  setAuthMode("signup");
-});
-
-$("#forgotTab").addEventListener("click", () => {
-  setAuthMode("forgot");
-});
-
 $("#loginForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   try {
@@ -283,63 +271,6 @@ $("#loginForm").addEventListener("submit", async (event) => {
     event.target.reset();
     showMain();
     await loadProjects();
-  } catch (error) {
-    setAuthMessage(error.message);
-  }
-});
-
-$("#signupForm").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  try {
-    const payload = formData(event.target);
-    const data = await api("/api/verify-otp", {
-      method: "POST",
-      body: JSON.stringify({ email: payload.email, otp_code: payload.otp_code }),
-    });
-    event.target.reset();
-    setAuthMode("login");
-    setAuthMessage(data.message);
-  } catch (error) {
-    setAuthMessage(error.message);
-  }
-});
-
-$("#sendSignupOtpBtn").addEventListener("click", async () => {
-  const form = $("#signupForm");
-  const payload = formData(form);
-  if (!payload.name || !payload.email || !payload.password) {
-    setAuthMessage("Enter name, email and password first.");
-    return;
-  }
-  try {
-    const data = await api("/api/signup", { method: "POST", body: JSON.stringify(payload) });
-    setAuthMessage(data.message);
-  } catch (error) {
-    setAuthMessage(error.message);
-  }
-});
-
-$("#forgotForm").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  try {
-    const data = await api("/api/forgot-password", { method: "POST", body: JSON.stringify(formData(event.target)) });
-    event.target.reset();
-    setAuthMode("login");
-    setAuthMessage(data.message);
-  } catch (error) {
-    setAuthMessage(error.message);
-  }
-});
-
-$("#sendResetOtpBtn").addEventListener("click", async () => {
-  const email = $("#forgotEmail").value.trim();
-  if (!email) {
-    setAuthMessage("Enter registered email first.");
-    return;
-  }
-  try {
-    const data = await api("/api/send-reset-otp", { method: "POST", body: JSON.stringify({ email }) });
-    setAuthMessage(data.message);
   } catch (error) {
     setAuthMessage(error.message);
   }

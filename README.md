@@ -4,7 +4,7 @@ A simple full-stack Team Task Management web application built with Python, SQLi
 
 ## Features
 
-- User signup and login
+- Login with admin-created user accounts
 - Session-based authentication
 - Create projects
 - Project creator becomes Admin
@@ -24,17 +24,14 @@ A simple full-stack Team Task Management web application built with Python, SQLi
 - Database: SQLite
 - Frontend: HTML, CSS, JavaScript
 - Authentication: Signed session cookie with hashed passwords
-- Email Verification: OTP sent through Resend Email API
 
 ## Local Setup
 
 1. Open this folder in terminal.
-2. Create a `.env` file by copying `.env.example`, then add your Resend Email API details.
+2. Create a `.env` file by copying `.env.example`, then add your secret key.
 
 ```env
 SECRET_KEY=change-this-secret-key
-RESEND_API_KEY=re_your_api_key_here
-RESEND_FROM_EMAIL=Team Task Manager <onboarding@resend.dev>
 ```
 
 3. Run the server:
@@ -53,17 +50,14 @@ The database file `team_task_manager.db` is created automatically. If SQLite can
 
 ## Test Flow
 
-1. Create a first user account.
-2. Check the email inbox for OTP.
-3. Verify the account using the OTP.
-4. Login with that user.
-5. Create a project. The creator becomes Admin.
-6. Create another user account from another browser or after logout.
-7. Verify the second account with OTP.
-8. Login again as Admin and add the second user to the project using their email.
-9. Create tasks and assign them to project members.
-10. Login as the member and update assigned task status.
-11. Check dashboard counts.
+1. Create user accounts using `create_user.py`.
+2. Login with one user.
+3. Create a project. The creator becomes Admin.
+4. Create another user account using `create_user.py`.
+5. Login again as Admin and add the second user to the project using their email.
+6. Create tasks and assign them to project members.
+7. Login as the member and update assigned task status.
+8. Check dashboard counts.
 
 ## Deployment Note
 

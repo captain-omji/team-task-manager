@@ -10,8 +10,6 @@ from datetime import date, datetime, timedelta
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib import request as urlrequest
-from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlparse
 
 
@@ -43,9 +41,6 @@ DB_PATH = Path(os.environ.get("DATABASE_PATH", DEFAULT_DB_PATH))
 STATIC_DIR = BASE_DIR / "static"
 SECRET_KEY = os.environ.get("SECRET_KEY", "local-dev-secret-change-before-deploy")
 SESSION_DAYS = 7
-OTP_MINUTES = 10
-RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
-RESEND_FROM_EMAIL = os.environ.get("RESEND_FROM_EMAIL", "Team Task Manager <onboarding@resend.dev>")
 
 
 def get_db():
@@ -78,11 +73,6 @@ def init_db():
                 name TEXT NOT NULL,
                 email TEXT NOT NULL UNIQUE,
                 password_hash TEXT NOT NULL,
-                is_verified INTEGER NOT NULL DEFAULT 0,
-                otp_code TEXT,
-                otp_expires_at TEXT,
-                reset_otp_code TEXT,
-                reset_otp_expires_at TEXT,
                 created_at TEXT NOT NULL
             );
 
@@ -126,83 +116,10 @@ def init_db():
         columns = [row["name"] for row in db.execute("PRAGMA table_info(tasks)").fetchall()]
         if "submission_link" not in columns:
             db.execute("ALTER TABLE tasks ADD COLUMN submission_link TEXT")
-        user_columns = [row["name"] for row in db.execute("PRAGMA table_info(users)").fetchall()]
-        if "is_verified" not in user_columns:
-            db.execute("ALTER TABLE users ADD COLUMN is_verified INTEGER NOT NULL DEFAULT 1")
-        if "otp_code" not in user_columns:
-            db.execute("ALTER TABLE users ADD COLUMN otp_code TEXT")
-        if "otp_expires_at" not in user_columns:
-            db.execute("ALTER TABLE users ADD COLUMN otp_expires_at TEXT")
-        if "reset_otp_code" not in user_columns:
-            db.execute("ALTER TABLE users ADD COLUMN reset_otp_code TEXT")
-        if "reset_otp_expires_at" not in user_columns:
-            db.execute("ALTER TABLE users ADD COLUMN reset_otp_expires_at TEXT")
 
 
 def now_text():
     return datetime.utcnow().isoformat(timespec="seconds")
-
-
-def future_text(minutes):
-    return (datetime.utcnow() + timedelta(minutes=minutes)).isoformat(timespec="seconds")
-
-
-def is_expired(value):
-    if not value:
-        return True
-    return datetime.fromisoformat(value) < datetime.utcnow()
-
-
-def generate_otp():
-    return f"{secrets.randbelow(900000) + 100000}"
-
-
-def send_otp_email(to_email, otp_code, purpose="verification"):
-    if not RESEND_API_KEY or not RESEND_FROM_EMAIL:
-        raise RuntimeError("Email service is not configured. Set RESEND_API_KEY and RESEND_FROM_EMAIL.")
-
-    subject = "Your Team Task Manager OTP"
-    if purpose == "password reset":
-        subject = "Your Team Task Manager Password Reset OTP"
-
-    body = f"""Hello,
-
-Your Team Task Manager {purpose} OTP is: {otp_code}
-
-This OTP is valid for {OTP_MINUTES} minutes.
-
-If you did not request this account, you can ignore this email.
-"""
-
-    payload = json.dumps(
-        {
-            "from": RESEND_FROM_EMAIL,
-            "to": [to_email],
-            "subject": subject,
-            "text": body,
-        }
-    ).encode()
-
-    api_request = urlrequest.Request(
-        "https://api.resend.com/emails",
-        data=payload,
-        method="POST",
-        headers={
-            "Authorization": f"Bearer {RESEND_API_KEY}",
-            "Content-Type": "application/json",
-            "User-Agent": "team-task-manager/1.0",
-        },
-    )
-
-    try:
-        with urlrequest.urlopen(api_request, timeout=20) as response:
-            if response.status >= 300:
-                raise RuntimeError(f"Resend email API returned status {response.status}.")
-    except HTTPError as exc:
-        error_body = exc.read().decode(errors="ignore")
-        raise RuntimeError(f"Resend email API error {exc.code}: {error_body}")
-    except URLError as exc:
-        raise RuntimeError(f"Could not connect to Resend email API: {exc.reason}")
 
 
 def hash_password(password, salt=None):
@@ -418,18 +335,8 @@ class AppHandler(SimpleHTTPRequestHandler):
         except ValueError as exc:
             return self.send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
-        if path == "/api/signup" and method == "POST":
-            return self.signup(data)
-        if path == "/api/verify-otp" and method == "POST":
-            return self.verify_otp(data)
-        if path == "/api/resend-otp" and method == "POST":
-            return self.resend_otp(data)
         if path == "/api/login" and method == "POST":
             return self.login(data)
-        if path == "/api/send-reset-otp" and method == "POST":
-            return self.send_reset_otp(data)
-        if path == "/api/forgot-password" and method == "POST":
-            return self.forgot_password(data)
         if path == "/api/logout" and method == "POST":
             return self.send_json(
                 {"message": "Logged out."},
@@ -465,89 +372,6 @@ class AppHandler(SimpleHTTPRequestHandler):
 
         return self.send_json({"error": "API route not found."}, HTTPStatus.NOT_FOUND)
 
-    def signup(self, data):
-        name = (data.get("name") or "").strip()
-        email = (data.get("email") or "").strip().lower()
-        password = data.get("password") or ""
-        if not name or not email or len(password) < 6:
-            return self.send_json({"error": "Name, email and 6 character password are required."}, HTTPStatus.BAD_REQUEST)
-        with get_db() as db:
-            existing = db.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
-            if existing and existing["is_verified"]:
-                return self.send_json({"error": "Email already registered."}, HTTPStatus.BAD_REQUEST)
-            otp_code = generate_otp()
-            if existing:
-                db.execute(
-                    """
-                    UPDATE users
-                    SET name = ?, password_hash = ?, otp_code = ?, otp_expires_at = ?
-                    WHERE id = ?
-                    """,
-                    (name, hash_password(password), otp_code, future_text(OTP_MINUTES), existing["id"]),
-                )
-            else:
-                cursor = db.execute(
-                    """
-                    INSERT INTO users
-                    (name, email, password_hash, is_verified, otp_code, otp_expires_at, created_at)
-                    VALUES (?, ?, ?, 0, ?, ?, ?)
-                    """,
-                    (name, email, hash_password(password), otp_code, future_text(OTP_MINUTES), now_text()),
-                )
-                user_id = cursor.lastrowid
-            try:
-                send_otp_email(email, otp_code)
-            except Exception as exc:
-                if not existing:
-                    db.execute("DELETE FROM users WHERE id = ?", (user_id,))
-                return self.send_json({"error": f"Could not send OTP email: {exc}"}, HTTPStatus.BAD_REQUEST)
-        return self.send_json(
-            {"message": "OTP has been sent to your email. Enter it below to create your account.", "email": email},
-            HTTPStatus.CREATED,
-        )
-
-    def verify_otp(self, data):
-        email = (data.get("email") or "").strip().lower()
-        otp_code = (data.get("otp_code") or "").strip()
-        if not email or not otp_code:
-            return self.send_json({"error": "Email and OTP are required."}, HTTPStatus.BAD_REQUEST)
-        with get_db() as db:
-            row = db.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
-            if not row:
-                return self.send_json({"error": "No account found with this email."}, HTTPStatus.NOT_FOUND)
-            if row["is_verified"]:
-                return self.send_json({"message": "Email is already verified. Please login."})
-            if row["otp_code"] != otp_code:
-                return self.send_json({"error": "Invalid OTP."}, HTTPStatus.BAD_REQUEST)
-            if is_expired(row["otp_expires_at"]):
-                return self.send_json({"error": "OTP expired. Please resend OTP."}, HTTPStatus.BAD_REQUEST)
-            db.execute(
-                "UPDATE users SET is_verified = 1, otp_code = NULL, otp_expires_at = NULL WHERE id = ?",
-                (row["id"],),
-            )
-        return self.send_json({"message": "Email verified successfully. Please login now."})
-
-    def resend_otp(self, data):
-        email = (data.get("email") or "").strip().lower()
-        if not email:
-            return self.send_json({"error": "Email is required."}, HTTPStatus.BAD_REQUEST)
-        with get_db() as db:
-            row = db.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
-            if not row:
-                return self.send_json({"error": "No account found with this email."}, HTTPStatus.NOT_FOUND)
-            if row["is_verified"]:
-                return self.send_json({"message": "Email is already verified. Please login."})
-            otp_code = generate_otp()
-            db.execute(
-                "UPDATE users SET otp_code = ?, otp_expires_at = ? WHERE id = ?",
-                (otp_code, future_text(OTP_MINUTES), row["id"]),
-            )
-            try:
-                send_otp_email(email, otp_code)
-            except Exception as exc:
-                return self.send_json({"error": f"Could not send OTP email: {exc}"}, HTTPStatus.BAD_REQUEST)
-        return self.send_json({"message": "New OTP has been sent to your email."})
-
     def login(self, data):
         email = (data.get("email") or "").strip().lower()
         password = data.get("password") or ""
@@ -555,58 +379,10 @@ class AppHandler(SimpleHTTPRequestHandler):
             row = db.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
         if not row or not check_password(password, row["password_hash"]):
             return self.send_json({"error": "Invalid email or password."}, HTTPStatus.UNAUTHORIZED)
-        if not row["is_verified"]:
-            return self.send_json({"error": "Please verify your email with OTP before login."}, HTTPStatus.FORBIDDEN)
         return self.send_json(
             {"message": "Logged in.", "user": {"id": row["id"], "name": row["name"], "email": row["email"]}},
             headers={"Set-Cookie": f"session={make_session(row['id'])}; HttpOnly; SameSite=Lax; Path=/"},
         )
-
-    def forgot_password(self, data):
-        email = (data.get("email") or "").strip().lower()
-        reset_otp = (data.get("reset_otp") or "").strip()
-        new_password = data.get("new_password") or ""
-        confirm_password = data.get("confirm_password") or ""
-        if not email or not reset_otp or len(new_password) < 6:
-            return self.send_json({"error": "Email, reset OTP and 6 character new password are required."}, HTTPStatus.BAD_REQUEST)
-        if new_password != confirm_password:
-            return self.send_json({"error": "New password and confirm password must match."}, HTTPStatus.BAD_REQUEST)
-        with get_db() as db:
-            row = db.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
-            if not row:
-                return self.send_json({"error": "No account found with this email."}, HTTPStatus.NOT_FOUND)
-            if row["reset_otp_code"] != reset_otp:
-                return self.send_json({"error": "Invalid reset OTP."}, HTTPStatus.BAD_REQUEST)
-            if is_expired(row["reset_otp_expires_at"]):
-                return self.send_json({"error": "Reset OTP expired. Please send OTP again."}, HTTPStatus.BAD_REQUEST)
-            db.execute(
-                """
-                UPDATE users
-                SET password_hash = ?, reset_otp_code = NULL, reset_otp_expires_at = NULL
-                WHERE id = ?
-                """,
-                (hash_password(new_password), row["id"]),
-            )
-        return self.send_json({"message": "Password reset successfully. Please login with your new password."})
-
-    def send_reset_otp(self, data):
-        email = (data.get("email") or "").strip().lower()
-        if not email:
-            return self.send_json({"error": "Email is required."}, HTTPStatus.BAD_REQUEST)
-        with get_db() as db:
-            row = db.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
-            if not row:
-                return self.send_json({"error": "No account found with this email."}, HTTPStatus.NOT_FOUND)
-            reset_otp = generate_otp()
-            db.execute(
-                "UPDATE users SET reset_otp_code = ?, reset_otp_expires_at = ? WHERE id = ?",
-                (reset_otp, future_text(OTP_MINUTES), row["id"]),
-            )
-            try:
-                send_otp_email(email, reset_otp, "password reset")
-            except Exception as exc:
-                return self.send_json({"error": f"Could not send reset OTP email: {exc}"}, HTTPStatus.BAD_REQUEST)
-        return self.send_json({"message": "Password reset OTP has been sent to your email."})
 
     def create_project(self, data, user):
         name = (data.get("name") or "").strip()
@@ -631,7 +407,7 @@ class AppHandler(SimpleHTTPRequestHandler):
         email = (data.get("email") or "").strip().lower()
         user_row = db.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
         if not user_row:
-            return self.send_json({"error": "User email not found. Ask them to signup first."}, HTTPStatus.NOT_FOUND)
+            return self.send_json({"error": "User email not found. Create that user account first."}, HTTPStatus.NOT_FOUND)
         try:
             db.execute(
                 "INSERT INTO project_members (project_id, user_id, role, joined_at) VALUES (?, ?, 'Member', ?)",
