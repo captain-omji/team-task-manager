@@ -24,23 +24,17 @@ A simple full-stack Team Task Management web application built with Python, SQLi
 - Database: SQLite
 - Frontend: HTML, CSS, JavaScript
 - Authentication: Signed session cookie with hashed passwords
-- Email Verification: OTP sent through SMTP
+- Email Verification: OTP sent through Resend Email API
 
 ## Local Setup
 
 1. Open this folder in terminal.
-2. Create a `.env` file by copying `.env.example`, then add your email SMTP details.
-
-For Gmail, create a Gmail App Password first, then run:
+2. Create a `.env` file by copying `.env.example`, then add your Resend Email API details.
 
 ```env
 SECRET_KEY=change-this-secret-key
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USERNAME=your-email@gmail.com
-SMTP_PASSWORD=your-gmail-app-password
-SMTP_FROM_EMAIL=your-email@gmail.com
-SMTP_FROM_NAME=Team Task Manager
+RESEND_API_KEY=re_your_api_key_here
+RESEND_FROM_EMAIL=Team Task Manager <onboarding@resend.dev>
 ```
 
 3. Run the server:

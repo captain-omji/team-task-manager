@@ -4,14 +4,14 @@ import hmac
 import json
 import os
 import secrets
-import smtplib
 import sqlite3
 import tempfile
 from datetime import date, datetime, timedelta
-from email.message import EmailMessage
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib import request as urlrequest
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlparse
 
 
@@ -44,12 +44,8 @@ STATIC_DIR = BASE_DIR / "static"
 SECRET_KEY = os.environ.get("SECRET_KEY", "local-dev-secret-change-before-deploy")
 SESSION_DAYS = 7
 OTP_MINUTES = 10
-SMTP_HOST = os.environ.get("SMTP_HOST", "")
-SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
-SMTP_USERNAME = os.environ.get("SMTP_USERNAME", "")
-SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
-SMTP_FROM_EMAIL = os.environ.get("SMTP_FROM_EMAIL", SMTP_USERNAME)
-SMTP_FROM_NAME = os.environ.get("SMTP_FROM_NAME", "Team Task Manager")
+RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
+RESEND_FROM_EMAIL = os.environ.get("RESEND_FROM_EMAIL", "Team Task Manager <onboarding@resend.dev>")
 
 
 def get_db():
@@ -162,18 +158,14 @@ def generate_otp():
 
 
 def send_otp_email(to_email, otp_code, purpose="verification"):
-    if not SMTP_HOST or not SMTP_USERNAME or not SMTP_PASSWORD or not SMTP_FROM_EMAIL:
-        raise RuntimeError("Email service is not configured. Set SMTP_HOST, SMTP_USERNAME, SMTP_PASSWORD and SMTP_FROM_EMAIL.")
+    if not RESEND_API_KEY or not RESEND_FROM_EMAIL:
+        raise RuntimeError("Email service is not configured. Set RESEND_API_KEY and RESEND_FROM_EMAIL.")
 
-    message = EmailMessage()
     subject = "Your Team Task Manager OTP"
     if purpose == "password reset":
         subject = "Your Team Task Manager Password Reset OTP"
-    message["Subject"] = subject
-    message["From"] = f"{SMTP_FROM_NAME} <{SMTP_FROM_EMAIL}>"
-    message["To"] = to_email
-    message.set_content(
-        f"""Hello,
+
+    body = f"""Hello,
 
 Your Team Task Manager {purpose} OTP is: {otp_code}
 
@@ -181,12 +173,36 @@ This OTP is valid for {OTP_MINUTES} minutes.
 
 If you did not request this account, you can ignore this email.
 """
+
+    payload = json.dumps(
+        {
+            "from": RESEND_FROM_EMAIL,
+            "to": [to_email],
+            "subject": subject,
+            "text": body,
+        }
+    ).encode()
+
+    api_request = urlrequest.Request(
+        "https://api.resend.com/emails",
+        data=payload,
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {RESEND_API_KEY}",
+            "Content-Type": "application/json",
+            "User-Agent": "team-task-manager/1.0",
+        },
     )
 
-    with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=20) as smtp:
-        smtp.starttls()
-        smtp.login(SMTP_USERNAME, SMTP_PASSWORD)
-        smtp.send_message(message)
+    try:
+        with urlrequest.urlopen(api_request, timeout=20) as response:
+            if response.status >= 300:
+                raise RuntimeError(f"Resend email API returned status {response.status}.")
+    except HTTPError as exc:
+        error_body = exc.read().decode(errors="ignore")
+        raise RuntimeError(f"Resend email API error {exc.code}: {error_body}")
+    except URLError as exc:
+        raise RuntimeError(f"Could not connect to Resend email API: {exc.reason}")
 
 
 def hash_password(password, salt=None):
